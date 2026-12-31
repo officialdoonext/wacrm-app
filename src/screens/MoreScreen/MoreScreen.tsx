@@ -19,7 +19,6 @@ import {
     TabAutomationIcon,
     TabContactsIcon,
     TabMoreIcon,
-    BellIcon,
 } from '../../components/DashboardIcons';
 import {
     ChevronBackIcon,
@@ -29,34 +28,35 @@ import {
     ShoppingBagIcon,
     UsersVectorIcon,
     CreditCardVectorIcon,
-    LinkChainIcon,
 } from '../../components/ChatIcons';
 import { SingleUserIcon } from '../../components/ContactsIcons';
 import { MegaphoneIcon, MetricPlaneIcon } from '../../components/BroadcastIcons';
 import {
     EditPencilIcon,
     CameraBadgeIcon,
-    StorefrontIcon,
     PlugIcon,
     MessageSettingsIcon,
     QuestionCircleIcon,
-    ShieldSecurityIcon,
     InfoCircleIcon,
     LogoutDoorIcon,
 } from '../../components/ProfileIcons';
-import { authService, UserProfile } from '../../services/supabase';
+import { authService, UserProfile } from '../../services/firebase';
 import { crmService, DashboardMetrics } from '../../services/crmService';
 import { API_CONFIG } from '../../config/api';
 
 interface MoreScreenProps {
     onBack?: () => void;
     onNavigateTab?: (tab: 'Inbox' | 'Automation' | 'Contacts' | 'Broadcast' | 'More') => void;
+    onOpenModule?: (
+        module: 'agents' | 'flows' | 'commerce' | 'settings' | 'notifications' | 'pipelines'
+    ) => void;
     onLogout?: () => void;
 }
 
 export const MoreScreen: React.FC<MoreScreenProps> = ({
     onBack,
     onNavigateTab,
+    onOpenModule,
     onLogout,
 }) => {
     const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -253,14 +253,18 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                             <TouchableOpacity
                                 style={styles.menuItem}
                                 activeOpacity={0.7}
-                                onPress={() => setCommerceModalVisible(true)}>
+                                onPress={() =>
+                                    onOpenModule
+                                        ? onOpenModule('commerce')
+                                        : setCommerceModalVisible(true)
+                                }>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#EDE9FE' }]}>
                                     <ShoppingBagIcon size={18} color="#7C3AED" />
                                 </View>
                                 <View style={styles.menuTextCol}>
-                                    <Text style={styles.menuTitle}>WhatsApp Commerce & Meta Catalog</Text>
+                                    <Text style={styles.menuTitle}>Storefront, Orders & Commerce</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        Manage product catalog, carts & in-chat payment links
+                                        Orders, products, coupons, catalog & storage CDN
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />
@@ -269,19 +273,78 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                             <TouchableOpacity
                                 style={styles.menuItem}
                                 activeOpacity={0.7}
-                                onPress={() =>
-                                    Alert.alert(
-                                        'Team Members',
-                                        `Account ID: ${profile?.account_id || 'default'}\nCurrent Role: ${displayRole}`
-                                    )
-                                }>
+                                onPress={() => onOpenModule && onOpenModule('agents')}>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#DCFCE7' }]}>
                                     <UsersVectorIcon size={18} color="#059669" />
                                 </View>
                                 <View style={styles.menuTextCol}>
-                                    <Text style={styles.menuTitle}>Team Members & Roles</Text>
+                                    <Text style={styles.menuTitle}>AI Agents & Playground</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        Manage teammates and agent assignments
+                                        Configure AI auto-reply, RAG knowledge & usage
+                                    </Text>
+                                </View>
+                                <ChevronRightIcon size={14} color="#94A3B8" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.menuItem}
+                                activeOpacity={0.7}
+                                onPress={() => onOpenModule && onOpenModule('flows')}>
+                                <View style={[styles.menuIconBox, { backgroundColor: '#E0F2FE' }]}>
+                                    <BarChartVectorIcon size={18} color="#0284C7" />
+                                </View>
+                                <View style={styles.menuTextCol}>
+                                    <Text style={styles.menuTitle}>Visual Flows & Runs</Text>
+                                    <Text style={styles.menuSubtitle}>
+                                        Manage multi-step flows, templates & run logs
+                                    </Text>
+                                </View>
+                                <ChevronRightIcon size={14} color="#94A3B8" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.menuItem}
+                                activeOpacity={0.7}
+                                onPress={() => onOpenModule && onOpenModule('settings')}>
+                                <View style={[styles.menuIconBox, { backgroundColor: '#FEF3C7' }]}>
+                                    <PlugIcon size={18} color="#D97706" />
+                                </View>
+                                <View style={styles.menuTextCol}>
+                                    <Text style={styles.menuTitle}>Workspace Settings</Text>
+                                    <Text style={styles.menuSubtitle}>
+                                        WhatsApp Cloud API, templates, team, API keys & security
+                                    </Text>
+                                </View>
+                                <ChevronRightIcon size={14} color="#94A3B8" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.menuItem}
+                                activeOpacity={0.7}
+                                onPress={() => onOpenModule && onOpenModule('notifications')}>
+                                <View style={[styles.menuIconBox, { backgroundColor: '#FEE2E2' }]}>
+                                    <MessageSettingsIcon size={18} color="#DC2626" />
+                                </View>
+                                <View style={styles.menuTextCol}>
+                                    <Text style={styles.menuTitle}>Notifications</Text>
+                                    <Text style={styles.menuSubtitle}>
+                                        View real-time message & order alerts
+                                    </Text>
+                                </View>
+                                <ChevronRightIcon size={14} color="#94A3B8" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.menuItem}
+                                activeOpacity={0.7}
+                                onPress={() => onOpenModule && onOpenModule('pipelines')}>
+                                <View style={[styles.menuIconBox, { backgroundColor: '#DCFCE7' }]}>
+                                    <BarChartVectorIcon size={18} color="#059669" />
+                                </View>
+                                <View style={styles.menuTextCol}>
+                                    <Text style={styles.menuTitle}>Pipelines & Deals</Text>
+                                    <Text style={styles.menuSubtitle}>
+                                        Track sales stages, deal values & conversions
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />
@@ -292,17 +355,17 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                                 activeOpacity={0.7}
                                 onPress={() =>
                                     Alert.alert(
-                                        'Subscription & Billing',
-                                        'Enterprise Business Plan: Unlimited WhatsApp conversations, AI draft assistant, and live Meta Catalog sync active.'
+                                        'Account Status',
+                                        `Email: ${displayEmail}\nRole: ${displayRole}\nStatus: ${profile?.status || 'active'}`
                                     )
                                 }>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#FEF3C7' }]}>
                                     <CreditCardVectorIcon size={18} color="#D97706" />
                                 </View>
                                 <View style={styles.menuTextCol}>
-                                    <Text style={styles.menuTitle}>Subscription & Billing</Text>
+                                    <Text style={styles.menuTitle}>Subscription & Account</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        Enterprise Plan • All features enabled
+                                        {displayRole} • Status: {(profile?.status || 'active').toUpperCase()}
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />
@@ -314,19 +377,14 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                             <TouchableOpacity
                                 style={styles.menuItem}
                                 activeOpacity={0.7}
-                                onPress={() =>
-                                    Alert.alert(
-                                        'WhatsApp Connection',
-                                        `Connected to API: ${API_CONFIG.API_BASE_URL}\nWebhook Status: Healthy\nMeta WABA ID: Verified`
-                                    )
-                                }>
+                                onPress={() => onOpenModule && onOpenModule('settings')}>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#DCFCE7' }]}>
                                     <WhatsAppMiniBadge size={22} />
                                 </View>
                                 <View style={styles.menuTextCol}>
                                     <Text style={styles.menuTitle}>WhatsApp Business API Setup</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        Manage phone ID, WABA ID and Webhooks
+                                        Manage phone ID, WABA ID, app secret & Webhooks
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />
@@ -335,19 +393,14 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
                             <TouchableOpacity
                                 style={styles.menuItem}
                                 activeOpacity={0.7}
-                                onPress={() =>
-                                    Alert.alert(
-                                        'AI Assistant Status',
-                                        'OpenAI GPT-4o Auto-reply Bot: Active\nMax replies per conversation: 5\nCustom knowledge base: Enabled'
-                                    )
-                                }>
+                                onPress={() => onOpenModule && onOpenModule('agents')}>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#E0E7FF' }]}>
                                     <PlugIcon size={20} color="#3B82F6" />
                                 </View>
                                 <View style={styles.menuTextCol}>
-                                    <Text style={styles.menuTitle}>AI Bot & Integrations</Text>
+                                    <Text style={styles.menuTitle}>AI Bot & Knowledge Base</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        GPT-4o auto-replies, smart draft & webhooks
+                                        Auto-replies, RAG knowledge & playground
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />
@@ -355,14 +408,15 @@ export const MoreScreen: React.FC<MoreScreenProps> = ({
 
                             <TouchableOpacity
                                 style={[styles.menuItem, styles.menuItemLast]}
-                                activeOpacity={0.7}>
+                                activeOpacity={0.7}
+                                onPress={() => onOpenModule && onOpenModule('settings')}>
                                 <View style={[styles.menuIconBox, { backgroundColor: '#FEE2E2' }]}>
                                     <MessageSettingsIcon size={20} color="#EF4444" />
                                 </View>
                                 <View style={styles.menuTextCol}>
                                     <Text style={styles.menuTitle}>Message & Template Settings</Text>
                                     <Text style={styles.menuSubtitle}>
-                                        Meta templates, quick replies & working hours
+                                        Meta templates, quick replies & API keys
                                     </Text>
                                 </View>
                                 <ChevronRightIcon size={14} color="#94A3B8" />

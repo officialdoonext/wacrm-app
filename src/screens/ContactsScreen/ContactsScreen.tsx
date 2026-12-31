@@ -36,8 +36,9 @@ import {
     CustomerStarIcon,
     ClockInterestedIcon,
 } from '../../components/ContactsIcons';
-import { crmService, DynamicContact } from '../../services/crmService';
-import { authService, UserProfile } from '../../services/supabase';
+import { crmService, DynamicContact, DynamicTag } from '../../services/crmService';
+import { authService, UserProfile } from '../../services/firebase';
+import { backendApi } from '../../services/api';
 
 export interface ContactItem {
     id: string;
@@ -57,11 +58,13 @@ export interface ContactItem {
 interface ContactsScreenProps {
     onNavigateTab?: (tab: 'Inbox' | 'Automation' | 'Contacts' | 'Broadcast' | 'More') => void;
     onSelectContact?: (contact: ContactItem) => void;
+    onOpenNotifications?: () => void;
 }
 
 export const ContactsScreen: React.FC<ContactsScreenProps> = ({
     onNavigateTab,
     onSelectContact,
+    onOpenNotifications,
 }) => {
     const [contacts, setContacts] = useState<DynamicContact[]>([]);
     const [activeChip, setActiveChip] = useState<string>('All');
@@ -78,6 +81,15 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
     const [companyInput, setCompanyInput] = useState('');
     const [emailInput, setEmailInput] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+
+    // Contact Detail / Edit Modal State
+    const [detailContact, setDetailContact] = useState<DynamicContact | null>(null);
+    const [allTags, setAllTags] = useState<DynamicTag[]>([]);
+    const [contactNotes, setContactNotes] = useState<any[]>([]);
+    const [newNoteText, setNewNoteText] = useState('');
+    const [editName, setEditName] = useState('');
+    const [editCompany, setEditCompany] = useState('');
+    const [editEmail, setEditEmail] = useState('');
 
     useEffect(() => {
         authService.getProfile().then(setProfile);
@@ -193,7 +205,7 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
                     category: contact.category || 'Customers',
                 });
             }
-        } catch (err) {
+        } catch {
             Alert.alert('Error', 'Could not open conversation');
         }
     };
@@ -213,11 +225,14 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
                     </View>
 
                     <View style={styles.headerRightActions}>
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7} onPress={handleRefresh}>
                             <SearchIcon size={20} color="#334155" />
                         </TouchableOpacity>
 
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity
+                            style={styles.iconBtn}
+                            activeOpacity={0.7}
+                            onPress={() => onOpenNotifications && onOpenNotifications()}>
                             <BellIcon size={20} color="#334155" />
                             <View style={styles.notificationBadgeDot} />
                         </TouchableOpacity>
@@ -553,7 +568,21 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
                                                     <WhatsAppMiniBadge size={20} />
                                                 </TouchableOpacity>
 
-                                                <TouchableOpacity style={styles.moreBtn} activeOpacity={0.7}>
+                                                <TouchableOpacity
+                                                    style={styles.moreBtn}
+                                                    activeOpacity={0.7}
+                                                    onPress={async () => {
+                                                        setDetailContact(item);
+                                                        setEditName(item.name);
+                                                        setEditCompany(item.company || '');
+                                                        setEditEmail(item.email || '');
+                                                        const [tagsList, notesList] = await Promise.all([
+                                                            crmService.fetchTags(),
+                                                            crmService.fetchContactNotes(item.id),
+                                                        ]);
+                                                        setAllTags(tagsList);
+                                                        setContactNotes(notesList);
+                                                    }}>
                                                     <MoreDotsIcon size={16} color="#94A3B8" />
                                                 </TouchableOpacity>
                                             </View>
@@ -761,6 +790,230 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
                                 )}
                             </TouchableOpacity>
                         </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Contact Detail, Tags, Notes & Delete Modal */}
+            <Modal
+                visible={Boolean(detailContact)}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setDetailContact(null)}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+                    <View
+                        style={{
+                            backgroundColor: '#FFFFFF',
+                            borderTopLeftRadius: 24,
+                            borderTopRightRadius: 24,
+                            padding: 20,
+                            maxHeight: '85%',
+                        }}>
+                        <ScrollView showsVerticalScrollIndicator={false}>
+                            <Text style={{ fontSize: 18, fontWeight: '700', color: '#0F172A' }}>
+                                {detailContact?.name}
+                            </Text>
+                            <Text style={{ fontSize: 13, color: '#64748B', marginBottom: 14 }}>
+                                {detailContact?.phone}
+                            </Text>
+
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569', marginBottom: 4 }}>
+                                Name
+                            </Text>
+                            <TextInput
+                                style={{
+                                    height: 40,
+                                    borderWidth: 1,
+                                    borderColor: '#E2E8F0',
+                                    borderRadius: 8,
+                                    paddingHorizontal: 10,
+                                    marginBottom: 10,
+                                    color: '#0F172A',
+                                }}
+                                value={editName}
+                                onChangeText={setEditName}
+                            />
+
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569', marginBottom: 4 }}>
+                                Company
+                            </Text>
+                            <TextInput
+                                style={{
+                                    height: 40,
+                                    borderWidth: 1,
+                                    borderColor: '#E2E8F0',
+                                    borderRadius: 8,
+                                    paddingHorizontal: 10,
+                                    marginBottom: 10,
+                                    color: '#0F172A',
+                                }}
+                                value={editCompany}
+                                onChangeText={setEditCompany}
+                            />
+
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569', marginBottom: 4 }}>
+                                Email
+                            </Text>
+                            <TextInput
+                                style={{
+                                    height: 40,
+                                    borderWidth: 1,
+                                    borderColor: '#E2E8F0',
+                                    borderRadius: 8,
+                                    paddingHorizontal: 10,
+                                    marginBottom: 12,
+                                    color: '#0F172A',
+                                }}
+                                value={editEmail}
+                                onChangeText={setEditEmail}
+                            />
+
+                            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+                                <TouchableOpacity
+                                    style={{
+                                        flex: 1,
+                                        height: 40,
+                                        borderRadius: 8,
+                                        backgroundColor: Colors.primaryGreen,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                    }}
+                                    onPress={async () => {
+                                        if (!detailContact) return;
+                                        await crmService.updateContact(detailContact.id, {
+                                            name: editName.trim(),
+                                            company: editCompany.trim(),
+                                            email: editEmail.trim(),
+                                        });
+                                        loadContacts(true);
+                                        Alert.alert('Saved', 'Contact updated.');
+                                    }}>
+                                    <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Save Changes</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 14,
+                                        height: 40,
+                                        borderRadius: 8,
+                                        backgroundColor: '#ECFDF5',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                    }}
+                                    onPress={() => {
+                                        const c = detailContact;
+                                        setDetailContact(null);
+                                        if (c) handleOpenChat(c);
+                                    }}>
+                                    <Text style={{ color: Colors.primaryGreen, fontWeight: '700' }}>Chat</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 14,
+                                        height: 40,
+                                        borderRadius: 8,
+                                        backgroundColor: '#FEF2F2',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                    }}
+                                    onPress={async () => {
+                                        if (!detailContact) return;
+                                        await crmService.deleteContact(detailContact.id);
+                                        setDetailContact(null);
+                                        loadContacts(true);
+                                    }}>
+                                    <Text style={{ color: '#DC2626', fontWeight: '700' }}>Delete</Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 }}>
+                                TAGS
+                            </Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+                                {allTags.map((t) => {
+                                    const active = detailContact?.tags?.some((ct) => ct.id === t.id);
+                                    return (
+                                        <TouchableOpacity
+                                            key={t.id}
+                                            onPress={async () => {
+                                                if (!detailContact) return;
+                                                if (active) {
+                                                    await backendApi.removeContactTag(detailContact.id, t.id);
+                                                    setDetailContact({
+                                                        ...detailContact,
+                                                        tags: (detailContact.tags || []).filter((x) => x.id !== t.id),
+                                                    });
+                                                } else {
+                                                    await backendApi.addContactTag(detailContact.id, t.id);
+                                                    setDetailContact({
+                                                        ...detailContact,
+                                                        tags: [...(detailContact.tags || []), t],
+                                                    });
+                                                }
+                                                loadContacts(true);
+                                            }}
+                                            style={{
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 5,
+                                                borderRadius: 12,
+                                                backgroundColor: active ? '#DCFCE7' : '#F1F5F9',
+                                            }}>
+                                            <Text style={{ fontSize: 12, fontWeight: '600', color: active ? '#166534' : '#475569' }}>
+                                                {active ? '✓ ' : '+ '}
+                                                {t.name}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 }}>
+                                NOTES ({contactNotes.length})
+                            </Text>
+                            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                                <TextInput
+                                    style={{
+                                        flex: 1,
+                                        height: 40,
+                                        borderWidth: 1,
+                                        borderColor: '#E2E8F0',
+                                        borderRadius: 8,
+                                        paddingHorizontal: 10,
+                                        color: '#0F172A',
+                                    }}
+                                    value={newNoteText}
+                                    onChangeText={setNewNoteText}
+                                    placeholder="Add a note..."
+                                    placeholderTextColor="#94A3B8"
+                                />
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 14,
+                                        height: 40,
+                                        borderRadius: 8,
+                                        backgroundColor: Colors.primaryGreen,
+                                        justifyContent: 'center',
+                                    }}
+                                    onPress={async () => {
+                                        if (!detailContact || !newNoteText.trim()) return;
+                                        const created = await crmService.addContactNote(detailContact.id, newNoteText);
+                                        if (created) setContactNotes((prev) => [created, ...prev]);
+                                        setNewNoteText('');
+                                    }}>
+                                    <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Add</Text>
+                                </TouchableOpacity>
+                            </View>
+                            {contactNotes.map((n) => (
+                                <View key={n.id} style={{ padding: 10, backgroundColor: '#FEFCE8', borderRadius: 8, marginBottom: 6 }}>
+                                    <Text style={{ fontSize: 13, color: '#1E293B' }}>{n.note_text}</Text>
+                                </View>
+                            ))}
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            style={{ alignItems: 'center', paddingVertical: 12 }}
+                            onPress={() => setDetailContact(null)}>
+                            <Text style={{ color: '#64748B', fontWeight: '700' }}>Close</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </Modal>

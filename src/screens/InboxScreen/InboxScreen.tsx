@@ -10,6 +10,7 @@ import {
     ActivityIndicator,
     Modal,
     Alert,
+    ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
@@ -30,7 +31,7 @@ import {
 import { MegaphoneIcon } from '../../components/BroadcastIcons';
 import { MessageSquareVectorIcon, UsersVectorIcon } from '../../components/ChatIcons';
 import { crmService, DynamicConversation } from '../../services/crmService';
-import { authService, UserProfile } from '../../services/supabase';
+import { authService, UserProfile } from '../../services/firebase';
 
 // Vector SVG Icons for the 4 chips
 const ChipAllIcon = () => (
@@ -88,17 +89,20 @@ export interface ChatItem {
 interface InboxScreenProps {
     onSelectChat?: (chat: ChatItem) => void;
     onNavigateTab?: (tab: 'Inbox' | 'Automation' | 'Contacts' | 'Broadcast' | 'More') => void;
+    onOpenNotifications?: () => void;
 }
 
 export const InboxScreen: React.FC<InboxScreenProps> = ({
     onSelectChat,
     onNavigateTab,
+    onOpenNotifications,
 }) => {
     const [conversations, setConversations] = useState<DynamicConversation[]>([]);
-    const [activeTab, setActiveTab] = useState<'All' | 'Unread' | 'My Chats' | 'Groups'>('All');
+    const [activeTab, setActiveTab] = useState<'All' | 'Unread' | 'Open' | 'Pending' | 'Closed'>('All');
     const [searchText, setSearchText] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [profile, setProfile] = useState<UserProfile | null>(null);
 
     // New Chat Modal state
@@ -112,7 +116,7 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
         authService.getProfile().then(setProfile);
     }, []);
 
-    // Load dynamic conversations from Supabase
+    // Load dynamic conversations via /api/db
     const loadConversations = useCallback(async (force = false) => {
         if (!force && conversations.length === 0) {
             setIsLoading(true);
@@ -120,8 +124,10 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
         try {
             const data = await crmService.fetchConversations(force);
             setConversations(data);
-        } catch (err) {
+            setLoadError(crmService.lastInboxError);
+        } catch (err: any) {
             console.warn('Error loading conversations:', err);
+            setLoadError(err?.message || 'Failed to load conversations');
         } finally {
             setIsLoading(false);
             setRefreshing(false);
@@ -129,15 +135,27 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
     }, [conversations.length]);
 
     useEffect(() => {
-        loadConversations();
+        loadConversations(true);
 
-        // Subscribe to live Supabase Realtime channel
+        // Subscribe to live Firestore Realtime channel
         const unsubscribe = crmService.subscribeToLiveInbox(() => {
-            crmService.fetchConversations().then(setConversations);
+            crmService.fetchConversations(true).then((data) => {
+                setConversations(data);
+                setLoadError(crmService.lastInboxError);
+            });
         });
+
+        // Safety resync every 12s while Inbox is visible
+        const resyncTimer = setInterval(() => {
+            crmService.fetchConversations(true).then((data) => {
+                setConversations(data);
+                setLoadError(crmService.lastInboxError);
+            });
+        }, 12000);
 
         return () => {
             unsubscribe();
+            clearInterval(resyncTimer);
         };
     }, [loadConversations]);
 
@@ -181,11 +199,9 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
         if (!matchesSearch) return false;
 
         if (activeTab === 'Unread') return conv.unread_count > 0;
-        if (activeTab === 'My Chats') return !conv.assigned_agent_id || conv.assigned_agent_id === profile?.user_id;
-        if (activeTab === 'Groups') {
-            const comp = (conv.contact.company || '').toLowerCase();
-            return comp.includes('group') || comp.includes('fitness') || comp.includes('studio');
-        }
+        if (activeTab === 'Open') return conv.status === 'open';
+        if (activeTab === 'Pending') return conv.status === 'pending';
+        if (activeTab === 'Closed') return conv.status === 'closed';
         return true;
     });
 
@@ -260,11 +276,17 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
                     </View>
 
                     <View style={styles.headerRightActions}>
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity
+                            style={styles.iconBtn}
+                            activeOpacity={0.7}
+                            onPress={() => handleRefresh()}>
                             <SearchIcon size={20} color="#334155" />
                         </TouchableOpacity>
 
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity
+                            style={styles.iconBtn}
+                            activeOpacity={0.7}
+                            onPress={() => onOpenNotifications && onOpenNotifications()}>
                             <BellIcon size={20} color="#334155" />
                             {unreadCountTotal > 0 && <View style={styles.notificationBadgeDot} />}
                         </TouchableOpacity>
@@ -316,8 +338,12 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
                     </TouchableOpacity>
                 </View>
 
-                {/* 4 Dynamic Chips */}
-                <View style={styles.chipsContainer}>
+                {/* 5 Status Filter Chips */}
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ maxHeight: 46, flexGrow: 0 }}
+                    contentContainerStyle={styles.chipsContainer}>
                     {/* Chip 1: All */}
                     <TouchableOpacity
                         style={[styles.chipItem, activeTab === 'All' && styles.chipItemActive]}
@@ -352,32 +378,67 @@ export const InboxScreen: React.FC<InboxScreenProps> = ({
                         )}
                     </TouchableOpacity>
 
-                    {/* Chip 3: My Chats */}
+                    {/* Chip 3: Open */}
                     <TouchableOpacity
-                        style={[styles.chipItem, activeTab === 'My Chats' && styles.chipItemActive]}
-                        onPress={() => setActiveTab('My Chats')}
+                        style={[styles.chipItem, activeTab === 'Open' && styles.chipItemActive]}
+                        onPress={() => setActiveTab('Open')}
                         activeOpacity={0.7}>
                         <View style={styles.chipIconWrap}>
                             <ChipUserIcon />
                         </View>
-                        <Text style={[styles.chipLabel, activeTab === 'My Chats' && styles.chipLabelActive]}>
-                            My Chats
+                        <Text style={[styles.chipLabel, activeTab === 'Open' && styles.chipLabelActive]}>
+                            Open
                         </Text>
                     </TouchableOpacity>
 
-                    {/* Chip 4: Groups */}
+                    {/* Chip 4: Pending */}
                     <TouchableOpacity
-                        style={[styles.chipItem, activeTab === 'Groups' && styles.chipItemActive]}
-                        onPress={() => setActiveTab('Groups')}
+                        style={[styles.chipItem, activeTab === 'Pending' && styles.chipItemActive]}
+                        onPress={() => setActiveTab('Pending')}
                         activeOpacity={0.7}>
                         <View style={styles.chipIconWrap}>
                             <ChipGroupsIcon />
                         </View>
-                        <Text style={[styles.chipLabel, activeTab === 'Groups' && styles.chipLabelActive]}>
-                            Groups
+                        <Text style={[styles.chipLabel, activeTab === 'Pending' && styles.chipLabelActive]}>
+                            Pending
                         </Text>
                     </TouchableOpacity>
-                </View>
+
+                    {/* Chip 5: Closed */}
+                    <TouchableOpacity
+                        style={[styles.chipItem, activeTab === 'Closed' && styles.chipItemActive]}
+                        onPress={() => setActiveTab('Closed')}
+                        activeOpacity={0.7}>
+                        <Text style={[styles.chipLabel, activeTab === 'Closed' && styles.chipLabelActive]}>
+                            Closed
+                        </Text>
+                    </TouchableOpacity>
+                </ScrollView>
+
+                {!!loadError && (
+                    <View
+                        style={{
+                            marginHorizontal: 16,
+                            marginBottom: 8,
+                            padding: 10,
+                            borderRadius: 10,
+                            backgroundColor: '#FEF2F2',
+                            borderWidth: 1,
+                            borderColor: '#FECACA',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                        }}>
+                        <Text style={{ color: '#DC2626', fontSize: 12, flex: 1, marginRight: 8 }}>
+                            {loadError}
+                        </Text>
+                        <TouchableOpacity onPress={handleRefresh}>
+                            <Text style={{ color: Colors.primaryGreen, fontWeight: '700', fontSize: 12 }}>
+                                Retry
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
 
                 {/* FlatList with Dynamic Data */}
                 <View style={styles.listWrapper}>

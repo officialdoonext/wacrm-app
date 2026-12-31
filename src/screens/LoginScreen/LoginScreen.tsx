@@ -23,19 +23,17 @@ import {
     EyeIcon,
     EyeOffIcon,
     CheckIcon,
-    GoogleIcon,
-    AppleIcon,
 } from '../../components/AuthIcons';
-import { authService } from '../../services/supabase';
+import { authService } from '../../services/firebase';
 
 interface LoginScreenProps {
-    onNavigateRegister?: () => void;
-    onLoginSuccess?: (email: string) => void;
-    onForgotPassword?: () => void;
+    _onNavigateRegister?: () => void;
+    onLoginSuccess?: (email: string, isAllowed: boolean) => void;
+    onForgotPassword?: (email?: string) => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
-    onNavigateRegister,
+    _onNavigateRegister,
     onLoginSuccess,
     onForgotPassword,
 }) => {
@@ -109,15 +107,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setIsLoading(true);
 
         try {
-            if (isSignUpMode) {
-                await authService.signUp(cleanEmail, password, fullName);
-            } else {
-                await authService.signIn(cleanEmail, password);
-            }
+            const result = isSignUpMode
+                ? await authService.signUp(cleanEmail, password, fullName)
+                : await authService.signIn(cleanEmail, password);
 
             setIsLoading(false);
             if (onLoginSuccess) {
-                onLoginSuccess(cleanEmail);
+                onLoginSuccess(cleanEmail, Boolean(result.accessStatus?.isAllowed));
             }
         } catch (err: any) {
             setIsLoading(false);
@@ -330,7 +326,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                                 <TouchableOpacity
                                     activeOpacity={0.7}
-                                    onPress={onForgotPassword}>
+                                    onPress={() => onForgotPassword && onForgotPassword(email.trim())}>
                                     <Text style={styles.forgotText}>Forgot Password?</Text>
                                 </TouchableOpacity>
                             </View>
@@ -352,24 +348,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                                     <ArrowRightIcon size={18} color="#FFFFFF" />
                                 </>
                             )}
-                        </TouchableOpacity>
-
-                        {/* OR Divider */}
-                        <View style={styles.dividerRow}>
-                            <View style={styles.dividerLine} />
-                            <Text style={styles.dividerText}>OR</Text>
-                            <View style={styles.dividerLine} />
-                        </View>
-
-                        {/* Social Logins */}
-                        <TouchableOpacity style={styles.socialBtn} activeOpacity={0.8}>
-                            <GoogleIcon size={20} />
-                            <Text style={styles.socialBtnText}>Continue with Google</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.socialBtn} activeOpacity={0.8}>
-                            <AppleIcon size={20} color="#000000" />
-                            <Text style={styles.socialBtnText}>Continue with Apple</Text>
                         </TouchableOpacity>
                     </View>
 

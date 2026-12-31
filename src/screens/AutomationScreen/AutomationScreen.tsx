@@ -39,17 +39,21 @@ import {
     AutoWaveIcon,
     AutoReplyBubbleIcon,
     AutoCalendarIcon,
-    AutoTagIcon,
     AutoTeamIcon,
 } from '../../components/AutomationIcons';
 import { crmService, DynamicAutomation } from '../../services/crmService';
-import { authService, UserProfile, supabase } from '../../services/supabase';
+import { authService, UserProfile } from '../../services/firebase';
+import { backendApi } from '../../services/api';
 
 interface AutomationScreenProps {
     onNavigateTab?: (tab: 'Inbox' | 'Automation' | 'Contacts' | 'Broadcast' | 'More') => void;
+    onOpenNotifications?: () => void;
 }
 
-export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTab }) => {
+export const AutomationScreen: React.FC<AutomationScreenProps> = ({
+    onNavigateTab,
+    onOpenNotifications,
+}) => {
     const [activeCategory, setActiveCategory] = useState<string>('All Automations');
     const [rules, setRules] = useState<DynamicAutomation[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -59,9 +63,14 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
     // Create Modal State
     const [createModalVisible, setCreateModalVisible] = useState(false);
     const [nameInput, setNameInput] = useState('');
-    const [triggerType, setTriggerType] = useState('new_message');
+    const [triggerType, setTriggerType] = useState('new_message_received');
     const [descriptionInput, setDescriptionInput] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+
+    // Action & Logs Modal State
+    const [selectedRule, setSelectedRule] = useState<DynamicAutomation | null>(null);
+    const [ruleLogs, setRuleLogs] = useState<any[]>([]);
+    const [logsLoading, setLogsLoading] = useState(false);
 
     useEffect(() => {
         authService.getProfile().then(setProfile);
@@ -106,31 +115,23 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
 
         setIsSaving(true);
         try {
-            const user = await authService.getCurrentUser();
-            const prof = await authService.getProfile();
-
-            const { data, error } = await supabase
-                .from('automations')
-                .insert({
-                    account_id: prof?.account_id,
-                    user_id: user?.id,
-                    name: nameInput.trim(),
-                    trigger_type: triggerType,
-                    description: descriptionInput.trim() || `Automated ${triggerType} workflow`,
-                    is_active: true,
-                })
-                .select()
-                .single();
+            const { data, error } = await backendApi.createAutomation({
+                name: nameInput.trim(),
+                trigger_type: triggerType,
+                description: descriptionInput.trim() || `Automated ${triggerType} workflow`,
+                is_active: true,
+            });
 
             if (error) throw error;
+            const created = data?.automation || data;
 
             const newRule: DynamicAutomation = {
-                id: data.id,
-                title: data.name,
-                description: data.description || 'WhatsApp automated trigger',
+                id: created?.id || `auto-${Date.now()}`,
+                title: created?.name || nameInput.trim(),
+                description: created?.description || descriptionInput.trim() || 'WhatsApp automated trigger',
                 category: 'Others',
                 isActive: true,
-                trigger_type: data.trigger_type,
+                trigger_type: created?.trigger_type || triggerType,
                 metrics: { sent: 0, delivered: 0, replied: 0 },
             };
 
@@ -193,11 +194,14 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
                     </View>
 
                     <View style={styles.headerRightActions}>
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7} onPress={handleRefresh}>
                             <SearchIcon size={20} color="#334155" />
                         </TouchableOpacity>
 
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity
+                            style={styles.iconBtn}
+                            activeOpacity={0.7}
+                            onPress={() => onOpenNotifications && onOpenNotifications()}>
                             <BellIcon size={20} color="#334155" />
                             <View style={styles.notificationBadgeDot} />
                         </TouchableOpacity>
@@ -321,7 +325,19 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
                                 </>
                             }
                             renderItem={({ item }) => (
-                                <TouchableOpacity style={styles.automationCard} activeOpacity={0.85}>
+                                <TouchableOpacity
+                                    style={styles.automationCard}
+                                    activeOpacity={0.85}
+                                    onPress={async () => {
+                                        setSelectedRule(item);
+                                        setLogsLoading(true);
+                                        try {
+                                            const logs = await crmService.fetchAutomationLogs(item.id);
+                                            setRuleLogs(logs);
+                                        } finally {
+                                            setLogsLoading(false);
+                                        }
+                                    }}>
                                     {/* Top Row: Icon, Title, Status, Switch, More */}
                                     <View style={styles.cardTopRow}>
                                         <View style={[styles.cardIconBox, { backgroundColor: '#DCFCE7' }]}>
@@ -358,7 +374,18 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
                                                 ios_backgroundColor="#CBD5E1"
                                                 style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
                                             />
-                                            <TouchableOpacity activeOpacity={0.7}>
+                                            <TouchableOpacity
+                                                activeOpacity={0.7}
+                                                onPress={async () => {
+                                                    setSelectedRule(item);
+                                                    setLogsLoading(true);
+                                                    try {
+                                                        const logs = await crmService.fetchAutomationLogs(item.id);
+                                                        setRuleLogs(logs);
+                                                    } finally {
+                                                        setLogsLoading(false);
+                                                    }
+                                                }}>
                                                 <MoreDotsIcon size={16} color="#94A3B8" />
                                             </TouchableOpacity>
                                         </View>
@@ -580,6 +607,114 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({ onNavigateTa
                                 )}
                             </TouchableOpacity>
                         </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Automation Actions & Execution Logs Modal */}
+            <Modal
+                visible={Boolean(selectedRule)}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setSelectedRule(null)}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+                    <View
+                        style={{
+                            backgroundColor: '#FFFFFF',
+                            borderTopLeftRadius: 24,
+                            borderTopRightRadius: 24,
+                            padding: 20,
+                            maxHeight: '75%',
+                        }}>
+                        <Text style={{ fontSize: 18, fontWeight: '700', color: '#0F172A' }}>
+                            {selectedRule?.title}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#64748B', marginBottom: 14 }}>
+                            Trigger: {selectedRule?.trigger_type}
+                        </Text>
+
+                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+                            <TouchableOpacity
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 10,
+                                    borderRadius: 10,
+                                    backgroundColor: '#ECFDF5',
+                                    alignItems: 'center',
+                                }}
+                                onPress={async () => {
+                                    if (!selectedRule) return;
+                                    const { error } = await backendApi.duplicateAutomation(selectedRule.id);
+                                    if (error) Alert.alert('Error', error.message);
+                                    else {
+                                        setSelectedRule(null);
+                                        loadAutomations(true);
+                                    }
+                                }}>
+                                <Text style={{ color: Colors.primaryGreen, fontWeight: '700', fontSize: 13 }}>
+                                    Duplicate
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 10,
+                                    borderRadius: 10,
+                                    backgroundColor: '#FEF2F2',
+                                    alignItems: 'center',
+                                }}
+                                onPress={async () => {
+                                    if (!selectedRule) return;
+                                    const { error } = await backendApi.deleteAutomation(selectedRule.id);
+                                    if (error) Alert.alert('Error', error.message);
+                                    else {
+                                        setSelectedRule(null);
+                                        loadAutomations(true);
+                                    }
+                                }}>
+                                <Text style={{ color: '#DC2626', fontWeight: '700', fontSize: 13 }}>
+                                    Delete
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 8 }}>
+                            Execution Logs ({ruleLogs.length})
+                        </Text>
+                        <ScrollView>
+                            {logsLoading ? (
+                                <ActivityIndicator color={Colors.primaryGreen} />
+                            ) : ruleLogs.length === 0 ? (
+                                <Text style={{ color: '#64748B', fontSize: 13, paddingVertical: 12 }}>
+                                    No execution logs recorded yet.
+                                </Text>
+                            ) : (
+                                ruleLogs.map((log) => (
+                                    <View
+                                        key={log.id}
+                                        style={{
+                                            paddingVertical: 8,
+                                            borderBottomWidth: 1,
+                                            borderBottomColor: '#F1F5F9',
+                                        }}>
+                                        <Text style={{ fontSize: 13, fontWeight: '600', color: '#0F172A' }}>
+                                            Status: {log.status || 'completed'}
+                                        </Text>
+                                        {!!log.error_message && (
+                                            <Text style={{ fontSize: 12, color: '#DC2626' }}>{log.error_message}</Text>
+                                        )}
+                                        <Text style={{ fontSize: 11, color: '#94A3B8' }}>{log.created_at}</Text>
+                                    </View>
+                                ))
+                            )}
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            style={{ alignItems: 'center', paddingVertical: 12 }}
+                            onPress={() => setSelectedRule(null)}>
+                            <Text style={{ color: '#64748B', fontWeight: '700' }}>Close</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </Modal>

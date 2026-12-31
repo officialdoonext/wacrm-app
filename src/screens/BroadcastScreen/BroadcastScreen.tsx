@@ -40,13 +40,12 @@ import {
     MetricReplyIcon,
     MetricUsersIcon,
     SpecialOfferIcon,
-    DiscountTagIcon,
-    BirthdayCakeIcon,
     FailedCrossCircleIcon,
 } from '../../components/BroadcastIcons';
 import { BroadcastOrbitGraphic } from '../../components/BroadcastOrbitGraphic';
 import { crmService, DynamicBroadcast } from '../../services/crmService';
-import { authService, UserProfile } from '../../services/supabase';
+import { authService, UserProfile } from '../../services/firebase';
+import { backendApi } from '../../services/api';
 
 // Safe SVG Vector for Party Popper
 const PartyPopperIcon = () => (
@@ -64,9 +63,13 @@ const PartyPopperIcon = () => (
 
 interface BroadcastScreenProps {
     onNavigateTab?: (tab: 'Inbox' | 'Automation' | 'Contacts' | 'Broadcast' | 'More') => void;
+    onOpenNotifications?: () => void;
 }
 
-export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab }) => {
+export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({
+    onNavigateTab,
+    onOpenNotifications,
+}) => {
     const [broadcasts, setBroadcasts] = useState<DynamicBroadcast[]>([]);
     const [activeChip, setActiveChip] = useState<string>('All Campaigns');
     const [isLoading, setIsLoading] = useState(false);
@@ -76,9 +79,15 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
     // Create Broadcast Modal State
     const [createModalVisible, setCreateModalVisible] = useState(false);
     const [campaignName, setCampaignName] = useState('');
-    const [templateName, setTemplateName] = useState('welcome_offer');
+    const [templateName, setTemplateName] = useState('hello_world');
     const [recipientsCount, setRecipientsCount] = useState('');
     const [isCreating, setIsCreating] = useState(false);
+    const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
+
+    // Campaign Details Modal
+    const [selectedCampaign, setSelectedCampaign] = useState<DynamicBroadcast | null>(null);
+    const [campaignRecipients, setCampaignRecipients] = useState<any[]>([]);
+    const [recipientsLoading, setRecipientsLoading] = useState(false);
 
     useEffect(() => {
         authService.getProfile().then(setProfile);
@@ -163,11 +172,14 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
                     </View>
 
                     <View style={styles.headerRightActions}>
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7} onPress={handleRefresh}>
                             <SearchIcon size={20} color="#334155" />
                         </TouchableOpacity>
 
-                        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
+                        <TouchableOpacity
+                            style={styles.iconBtn}
+                            activeOpacity={0.7}
+                            onPress={() => onOpenNotifications && onOpenNotifications()}>
                             <BellIcon size={20} color="#334155" />
                             <View style={styles.notificationBadgeDot} />
                         </TouchableOpacity>
@@ -350,7 +362,19 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
                                     : '#64748B';
 
                                 return (
-                                    <TouchableOpacity style={styles.campaignCard} activeOpacity={0.85}>
+                                    <TouchableOpacity
+                                        style={styles.campaignCard}
+                                        activeOpacity={0.85}
+                                        onPress={async () => {
+                                            setSelectedCampaign(item);
+                                            setRecipientsLoading(true);
+                                            try {
+                                                const rows = await crmService.fetchBroadcastRecipients(item.id);
+                                                setCampaignRecipients(rows);
+                                            } finally {
+                                                setRecipientsLoading(false);
+                                            }
+                                        }}>
                                         {/* Top Row: Icon Box, Title, Status, Date, More */}
                                         <View style={styles.cardTopRow}>
                                             <View
@@ -449,7 +473,12 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
                 <TouchableOpacity
                     style={styles.fab}
                     activeOpacity={0.85}
-                    onPress={() => setCreateModalVisible(true)}>
+                    onPress={async () => {
+                        setCreateModalVisible(true);
+                        const tpls = await crmService.fetchMessageTemplates();
+                        setAvailableTemplates(tpls);
+                        if (tpls.length > 0) setTemplateName(tpls[0].name);
+                    }}>
                     <Text style={styles.fabPlusIcon}>+</Text>
                 </TouchableOpacity>
 
@@ -547,6 +576,26 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
                         <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569', marginBottom: 4 }}>
                             Meta Approved Template
                         </Text>
+                        {availableTemplates.length > 0 && (
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                                {availableTemplates.map((t) => (
+                                    <TouchableOpacity
+                                        key={t.id || t.name}
+                                        style={{
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 5,
+                                            borderRadius: 8,
+                                            marginRight: 6,
+                                            backgroundColor: templateName === t.name ? Colors.primaryGreen : '#F1F5F9',
+                                        }}
+                                        onPress={() => setTemplateName(t.name)}>
+                                        <Text style={{ fontSize: 12, fontWeight: '600', color: templateName === t.name ? '#FFFFFF' : '#334155' }}>
+                                            {t.name}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </ScrollView>
+                        )}
                         <TextInput
                             style={{
                                 height: 42,
@@ -620,6 +669,107 @@ export const BroadcastScreen: React.FC<BroadcastScreenProps> = ({ onNavigateTab 
                                 )}
                             </TouchableOpacity>
                         </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Campaign Details, Recipients & Resume/Pause Modal */}
+            <Modal
+                visible={Boolean(selectedCampaign)}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setSelectedCampaign(null)}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+                    <View
+                        style={{
+                            backgroundColor: '#FFFFFF',
+                            borderTopLeftRadius: 24,
+                            borderTopRightRadius: 24,
+                            padding: 20,
+                            maxHeight: '80%',
+                        }}>
+                        <Text style={{ fontSize: 18, fontWeight: '700', color: '#0F172A' }}>
+                            {selectedCampaign?.title}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#64748B', marginBottom: 12 }}>
+                            Template: {selectedCampaign?.template_name} • Status: {selectedCampaign?.status}
+                        </Text>
+
+                        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+                            <TouchableOpacity
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 9,
+                                    borderRadius: 8,
+                                    backgroundColor: '#ECFDF5',
+                                    alignItems: 'center',
+                                }}
+                                onPress={async () => {
+                                    if (!selectedCampaign) return;
+                                    const { error } = await backendApi.resumeBroadcast(selectedCampaign.id, 'failed');
+                                    Alert.alert(error ? 'Error' : 'Resumed', error ? error.message : 'Retrying failed recipients.');
+                                    loadBroadcasts(true);
+                                }}>
+                                <Text style={{ color: Colors.primaryGreen, fontWeight: '700', fontSize: 12 }}>
+                                    Resume Failed
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 9,
+                                    borderRadius: 8,
+                                    backgroundColor: '#FEF3C7',
+                                    alignItems: 'center',
+                                }}
+                                onPress={async () => {
+                                    if (!selectedCampaign) return;
+                                    const { error } = await backendApi.updateBroadcastStatus(selectedCampaign.id, 'paused');
+                                    Alert.alert(error ? 'Error' : 'Updated', error ? error.message : 'Campaign paused.');
+                                    loadBroadcasts(true);
+                                }}>
+                                <Text style={{ color: '#92400E', fontWeight: '700', fontSize: 12 }}>
+                                    Pause Campaign
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 8 }}>
+                            Recipients ({campaignRecipients.length})
+                        </Text>
+                        <ScrollView>
+                            {recipientsLoading ? (
+                                <ActivityIndicator color={Colors.primaryGreen} />
+                            ) : campaignRecipients.length === 0 ? (
+                                <Text style={{ color: '#64748B', fontSize: 13, paddingVertical: 12 }}>
+                                    No recipient rows available.
+                                </Text>
+                            ) : (
+                                campaignRecipients.map((r) => (
+                                    <View
+                                        key={r.id}
+                                        style={{
+                                            flexDirection: 'row',
+                                            justifyContent: 'space-between',
+                                            paddingVertical: 8,
+                                            borderBottomWidth: 1,
+                                            borderBottomColor: '#F1F5F9',
+                                        }}>
+                                        <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '600' }}>
+                                            {r.contact?.name || r.phone || r.to}
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: '#64748B' }}>{r.status || 'pending'}</Text>
+                                    </View>
+                                ))
+                            )}
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            style={{ alignItems: 'center', paddingVertical: 12 }}
+                            onPress={() => setSelectedCampaign(null)}>
+                            <Text style={{ color: '#64748B', fontWeight: '700' }}>Close</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </Modal>

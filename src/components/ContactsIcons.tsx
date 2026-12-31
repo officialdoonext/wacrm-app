@@ -1,5 +1,5 @@
 import React from 'react';
-import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
+import Svg, { Path, Circle, Line } from 'react-native-svg';
 
 // 1. Group / Team (👥)
 export const ContactGroupIcon = ({ size = 20, color = '#15803D' }: { size?: number; color?: string }) => (

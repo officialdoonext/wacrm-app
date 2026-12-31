@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
     View,
     Text,
@@ -137,12 +137,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onNavigateLogin })
     const flatListRef = useRef<any>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    useEffect(() => {
-        startAutoSlide();
-        return () => stopAutoSlide();
-    }, [currentIndex]);
+    const stopAutoSlide = useCallback(() => {
+        if (timerRef.current) {
+            clearTimeout(timerRef.current);
+        }
+    }, []);
 
-    const startAutoSlide = () => {
+    const startAutoSlide = useCallback(() => {
         stopAutoSlide();
         timerRef.current = setTimeout(() => {
             const nextIndex = (currentIndex + 1) % SLIDES_DATA.length;
@@ -152,13 +153,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onNavigateLogin })
             });
             setCurrentIndex(nextIndex);
         }, 4000);
-    };
+    }, [currentIndex, stopAutoSlide]);
 
-    const stopAutoSlide = () => {
-        if (timerRef.current) {
-            clearTimeout(timerRef.current);
-        }
-    };
+    useEffect(() => {
+        startAutoSlide();
+        return () => stopAutoSlide();
+    }, [startAutoSlide, stopAutoSlide]);
 
     const onMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
         const offsetX = e.nativeEvent.contentOffset.x;
@@ -382,7 +382,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onNavigateLogin })
                 })}
             </View>
 
-            {/* Bottom Action Buttons */}
+            {/* Bottom Action Button */}
             <View style={styles.actionsContainer}>
                 <TouchableOpacity
                     style={styles.primaryBtn}
@@ -390,13 +390,6 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onNavigateLogin })
                     onPress={onNavigateLogin}>
                     <Text style={styles.primaryBtnText}>Get Started</Text>
                     <ArrowRightIcon size={18} />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    activeOpacity={0.85}
-                    onPress={onNavigateLogin}>
-                    <Text style={styles.secondaryBtnText}>Login to Your Account</Text>
                 </TouchableOpacity>
             </View>
         </SafeAreaView>
